@@ -1,0 +1,499 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Assistant - SafeNest</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f0f1e;
+            color: #fff;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .page-wrapper {
+            display: flex;
+            width: 100%;
+            height: 100vh;
+        }
+
+        .chat-container {
+            display: flex;
+            flex: 1;
+            margin-left: 280px;
+            flex-direction: column;
+        }
+
+        .chat-header {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(0, 255, 255, 0.2);
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .chat-header-title {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .chat-header-title i {
+            font-size: 24px;
+            color: #00ffff;
+        }
+
+        .chat-header-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .header-btn {
+            padding: 8px 16px;
+            background: transparent;
+            border: 1px solid rgba(0, 255, 255, 0.3);
+            color: #00ffff;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.3s ease;
+        }
+
+        .header-btn:hover {
+            background: rgba(0, 255, 255, 0.1);
+            border-color: #00ffff;
+        }
+
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .message {
+            display: flex;
+            gap: 12px;
+            animation: slideUp 0.3s ease;
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .message.user {
+            justify-content: flex-end;
+        }
+
+        .message-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+
+        .message.assistant .message-avatar {
+            background: linear-gradient(135deg, #00ffff 0%, #8a2be2 100%);
+        }
+
+        .message.user .message-avatar {
+            background: rgba(0, 255, 255, 0.2);
+        }
+
+        .message-content {
+            max-width: 60%;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(0, 255, 255, 0.2);
+            border-radius: 12px;
+            padding: 15px;
+            word-wrap: break-word;
+        }
+
+        .message.user .message-content {
+            background: linear-gradient(135deg, rgba(0, 255, 255, 0.2) 0%, rgba(138, 43, 226, 0.2) 100%);
+            border-color: rgba(0, 255, 255, 0.3);
+        }
+
+        .message-time {
+            font-size: 11px;
+            color: #666;
+            margin-top: 5px;
+        }
+
+        .quick-actions {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .quick-action-btn {
+            padding: 8px 12px;
+            background: rgba(0, 255, 255, 0.1);
+            border: 1px solid rgba(0, 255, 255, 0.3);
+            color: #00ffff;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.3s ease;
+        }
+
+        .quick-action-btn:hover {
+            background: rgba(0, 255, 255, 0.2);
+            border-color: #00ffff;
+        }
+
+        .chat-input-area {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border-top: 1px solid rgba(0, 255, 255, 0.2);
+            padding: 20px;
+        }
+
+        .input-wrapper {
+            display: flex;
+            gap: 10px;
+        }
+
+        .chat-input {
+            flex: 1;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(0, 255, 255, 0.2);
+            border-radius: 8px;
+            padding: 12px 16px;
+            color: #fff;
+            font-family: 'Inter', sans-serif;
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }
+
+        .chat-input:focus {
+            outline: none;
+            border-color: #00ffff;
+            background: rgba(0, 255, 255, 0.05);
+        }
+
+        .chat-input::placeholder {
+            color: #666;
+        }
+
+        .send-btn {
+            padding: 12px 24px;
+            background: linear-gradient(135deg, #00ffff 0%, #8a2be2 100%);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s ease;
+        }
+
+        .send-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0, 255, 255, 0.3);
+        }
+
+        .send-btn:active {
+            transform: translateY(0);
+        }
+
+        .suggestions {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .suggestion-card {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(0, 255, 255, 0.2);
+            border-radius: 8px;
+            padding: 12px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 13px;
+        }
+
+        .suggestion-card:hover {
+            background: rgba(0, 255, 255, 0.1);
+            border-color: #00ffff;
+        }
+
+        .suggestion-card i {
+            margin-right: 8px;
+            color: #00ffff;
+        }
+
+        @media (max-width: 768px) {
+            .page-wrapper {
+                flex-direction: column;
+            }
+
+            .chat-container {
+                margin-left: 0;
+            }
+
+            .message-content {
+                max-width: 85%;
+            }
+
+            .chat-header {
+                padding: 15px;
+            }
+
+            .chat-messages {
+                padding: 15px;
+            }
+
+            .chat-input-area {
+                padding: 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="page-wrapper">
+        {% include 'includes/sidebar.html' %}
+        <div class="chat-container">
+        <!-- Chat Header -->
+        <div class="chat-header">
+            <div class="chat-header-title">
+                <i class="fas fa-robot"></i>
+                <span>SafeNest AI Assistant</span>
+            </div>
+            <div class="chat-header-actions">
+                <button class="header-btn"><i class="fas fa-history"></i> History</button>
+                <button class="header-btn"><i class="fas fa-cog"></i> Settings</button>
+            </div>
+        </div>
+
+        <!-- Chat Messages -->
+        <div class="chat-messages">
+            <!-- Welcome Message -->
+            <div class="message assistant">
+                <div class="message-avatar"><i class="fas fa-robot"></i></div>
+                <div>
+                    <div class="message-content">
+                        <strong>Welcome to SafeNest AI!</strong><br>
+                        I'm your intelligent home assistant. I can help you control devices, answer questions about your home, and provide smart recommendations. What can I help you with today?
+                    </div>
+                    <div class="message-time">Just now</div>
+                </div>
+            </div>
+
+            <!-- Suggestions -->
+            <div class="message assistant">
+                <div class="message-avatar"><i class="fas fa-lightbulb"></i></div>
+                <div>
+                    <div class="suggestions">
+                        <div class="suggestion-card"><i class="fas fa-lightbulb"></i> Turn on lights</div>
+                        <div class="suggestion-card"><i class="fas fa-thermometer-half"></i> Set temperature</div>
+                        <div class="suggestion-card"><i class="fas fa-lock"></i> Lock doors</div>
+                        <div class="suggestion-card"><i class="fas fa-bolt"></i> Energy status</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- User Message -->
+            <div class="message user">
+                <div>
+                    <div class="message-content">
+                        What's my current energy usage?
+                    </div>
+                    <div class="message-time">2 minutes ago</div>
+                </div>
+                <div class="message-avatar"><i class="fas fa-user"></i></div>
+            </div>
+
+            <!-- Assistant Response -->
+            <div class="message assistant">
+                <div class="message-avatar"><i class="fas fa-robot"></i></div>
+                <div>
+                    <div class="message-content">
+                        Your current energy usage is <strong>2.4 kW</strong>. This is about 12% higher than yesterday. Your main consumers are:<br><br>
+                        • Thermostat: 1.2 kW (50%)<br>
+                        • Lighting: 0.6 kW (25%)<br>
+                        • Appliances: 0.4 kW (17%)<br><br>
+                        Would you like me to suggest ways to reduce consumption?
+                    </div>
+                    <div class="message-time">1 minute ago</div>
+                </div>
+            </div>
+
+            <!-- User Message -->
+            <div class="message user">
+                <div>
+                    <div class="message-content">
+                        Yes, please give me some tips
+                    </div>
+                    <div class="message-time">1 minute ago</div>
+                </div>
+                <div class="message-avatar"><i class="fas fa-user"></i></div>
+            </div>
+
+            <!-- Assistant Response -->
+            <div class="message assistant">
+                <div class="message-avatar"><i class="fas fa-robot"></i></div>
+                <div>
+                    <div class="message-content">
+                        Here are my top energy-saving recommendations:<br><br>
+                        <strong>1. Thermostat Optimization</strong><br>
+                        Reduce temperature by 2°C to save ~10% on heating costs<br><br>
+                        <strong>2. Lighting Upgrade</strong><br>
+                        Switch to LED bulbs for 75% energy savings<br><br>
+                        <strong>3. Smart Scheduling</strong><br>
+                        Use automation to optimize peak hour usage<br><br>
+                        <strong>4. Device Management</strong><br>
+                        Unplug devices when not in use to eliminate phantom power<br><br>
+                        Would you like me to implement any of these changes?
+                    </div>
+                    <div class="message-time">Just now</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat Input -->
+        <div class="chat-input-area">
+            <div class="input-wrapper">
+                <input type="text" class="chat-input" placeholder="Ask me anything about your home...">
+                <button class="send-btn"><i class="fas fa-paper-plane"></i></button>
+            </div>
+        </div>
+        </div>
+    </div>
+
+    <script>
+        const chatInput = document.querySelector('.chat-input');
+        const sendBtn = document.querySelector('.send-btn');
+        const messagesContainer = document.querySelector('.messages');
+        const quickActions = document.querySelectorAll('.quick-action');
+
+        // Send message on button click
+        sendBtn.addEventListener('click', sendMessage);
+
+        // Send message on Enter key
+        chatInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Quick action buttons
+        quickActions.forEach(btn => {
+            btn.addEventListener('click', function() {
+                const action = this.textContent.trim();
+                chatInput.value = action;
+                sendMessage();
+            });
+        });
+
+        function sendMessage() {
+            const message = chatInput.value.trim();
+            if (!message) return;
+
+            // Add user message
+            addMessage(message, 'user');
+            chatInput.value = '';
+
+            // Simulate AI response
+            setTimeout(() => {
+                const responses = [
+                    'I\'ve processed your request. Your lights are now on.',
+                    'Temperature adjusted to 22°C. This should save you about 5% on energy costs.',
+                    'All doors are locked and secure. Your home is protected.',
+                    'Current energy usage is 2.4 kW. Would you like energy-saving recommendations?',
+                    'I\'ve enabled Night Mode. All lights are dimmed and security is active.',
+                    'Your home is running smoothly. All systems are operating normally.'
+                ];
+                const randomResponse = responses[Math.floor(Math.random() * responses.length)];
+                addMessage(randomResponse, 'assistant');
+            }, 500);
+        }
+
+        function addMessage(text, sender) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${sender}`;
+
+            const avatar = document.createElement('div');
+            avatar.className = 'message-avatar';
+            avatar.innerHTML = sender === 'user'
+                ? '<i class="fas fa-user"></i>'
+                : '<i class="fas fa-robot"></i>';
+
+            const contentDiv = document.createElement('div');
+
+            const messageContent = document.createElement('div');
+            messageContent.className = 'message-content';
+            messageContent.textContent = text;
+
+            const messageTime = document.createElement('div');
+            messageTime.className = 'message-time';
+            messageTime.textContent = 'Just now';
+
+            contentDiv.appendChild(messageContent);
+            contentDiv.appendChild(messageTime);
+
+            messageDiv.appendChild(avatar);
+            messageDiv.appendChild(contentDiv);
+
+            messagesContainer.appendChild(messageDiv);
+
+            // Scroll to bottom
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+            // Add animation
+            messageDiv.style.animation = 'slideUp 0.3s ease';
+        }
+
+        // Add animation styles
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes slideUp {
+                from {
+                    opacity: 0;
+                    transform: translateY(20px);
+                }
+                to {
+                    opacity: 1;
+                    transform: translateY(0);
+                }
+            }
+        `;
+        document.head.appendChild(style);
+
+        // Focus on input on load
+        chatInput.focus();
+    </script>
+</body>
+</html>
+
