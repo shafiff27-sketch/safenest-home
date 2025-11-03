@@ -38,7 +38,7 @@ def architecture_home(request):
 def ai_generator(request):
     """AI model generator interface"""
     user_projects = ArchitecturalProject.objects.filter(user=request.user).order_by('-created_at')[:5]
-    
+
     context = {
         'title': 'AI Architecture Generator',
         'user_projects': user_projects,
@@ -46,6 +46,15 @@ def ai_generator(request):
         'style_types': ArchitecturalProject.STYLE_TYPES,
     }
     return render(request, 'architecture/ai_generator.html', context)
+
+@login_required
+def image_generator(request):
+    """AI text-to-image generator interface"""
+    context = {
+        'title': 'AI Image Generator - SafeNest',
+        'page': 'architecture'
+    }
+    return render(request, 'architecture/image_generator.html', context)
 
 @login_required
 def project_gallery(request):
@@ -330,12 +339,12 @@ def generation_progress(request, project_id):
 def share_project(request, project_id):
     """Share project settings"""
     project = get_object_or_404(ArchitecturalProject, id=project_id, user=request.user)
-    
+
     if request.method == 'POST':
         is_public = request.POST.get('is_public') == 'on'
         allow_comments = request.POST.get('allow_comments') == 'on'
         allow_downloads = request.POST.get('allow_downloads') == 'on'
-        
+
         share_settings, created = ProjectShare.objects.update_or_create(
             project=project,
             defaults={
@@ -345,18 +354,55 @@ def share_project(request, project_id):
                 'share_token': uuid.uuid4().hex if is_public else ''
             }
         )
-        
+
         messages.success(request, 'Share settings updated successfully!')
         return redirect('architecture:project_detail', project_id=project.id)
-    
+
     try:
         share_settings = ProjectShare.objects.get(project=project)
     except ProjectShare.DoesNotExist:
         share_settings = None
-    
+
     context = {
         'title': f'Share {project.name}',
         'project': project,
         'share_settings': share_settings,
     }
     return render(request, 'architecture/share_project.html', context)
+
+@api_view(['POST'])
+def generate_image_ai(request):
+    """API endpoint to generate architectural image from text prompt"""
+    prompt = request.data.get('prompt', '').strip()
+
+    if not prompt:
+        return Response({'error': 'Prompt is required'}, status=400)
+
+    if len(prompt) > 75:
+        return Response({'error': 'Prompt must be 75 characters or less'}, status=400)
+
+    try:
+        # TODO: Integrate with actual text-to-image AI API
+        # For now, return a placeholder response
+
+        generation_start = time.time()
+
+        # Simulate AI processing
+        time.sleep(2)
+
+        generation_time = time.time() - generation_start
+
+        # Placeholder response
+        return Response({
+            'success': True,
+            'message': 'Image generation endpoint ready (AI integration pending)',
+            'prompt': prompt,
+            'generation_time': generation_time,
+            'image_url': None,  # Will be populated when AI is integrated
+        })
+
+    except Exception as e:
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=500)

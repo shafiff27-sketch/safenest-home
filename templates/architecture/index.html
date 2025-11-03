@@ -273,7 +273,9 @@
         <!-- Page Header -->
         <div class="page-header">
             <h1><i class="fas fa-cube"></i> Architecture Design</h1>
-            <button class="btn-primary"><i class="fas fa-plus"></i> New Project</button>
+            <a href="{% url 'architecture:image_generator' %}" class="btn-primary" style="text-decoration: none;">
+                <i class="fas fa-magic"></i> AI Image Generator
+            </a>
         </div>
 
         <!-- Tabs -->
@@ -574,13 +576,7 @@
             });
         });
 
-        // Create new project button
-        const createBtn = document.querySelector('.btn-primary');
-        if (createBtn) {
-            createBtn.addEventListener('click', function() {
-                showNotification('Opening project creation wizard...');
-            });
-        }
+        // Button is now a link, no need for click handler
 
         // Notification system
         function showNotification(message) {
