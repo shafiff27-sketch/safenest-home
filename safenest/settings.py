@@ -7,6 +7,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = config('SECRET_KEY', default='your-secret-key-here')
 DEBUG = config('DEBUG', default=True, cast=bool)
 
+ALLOWED_HOSTS = ['*', 'localhost', '127.0.0.1', 'testserver']
+
 INSTALLED_APPS = [
     'daphne',
     'django.contrib.admin',
@@ -113,8 +115,8 @@ else:
 
 # AI Assistant Settings
 AI_ASSISTANT_SETTINGS = {
-    'DEFAULT_MODEL': 'z-ai/glm-4.5-air:free',
-    'FALLBACK_MODEL': 'anthropic/claude-3-haiku',  # Working fallback model
+    'DEFAULT_MODEL': 'meta-llama/llama-3.1-8b-instruct:free',  # Free model that works reliably
+    'FALLBACK_MODEL': 'meta-llama/llama-2-7b-chat:free',  # Another free fallback
     'MAX_TOKENS': 500,
     'TEMPERATURE': 0.7,
     'TOP_P': 0.9,

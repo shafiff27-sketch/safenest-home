@@ -393,9 +393,13 @@
     </div>
 
     <script>
+        // Chat state
+        let chatHistory = [];
+        let isProcessing = false;
+
         const chatInput = document.querySelector('.chat-input');
         const sendBtn = document.querySelector('.send-btn');
-        const messagesContainer = document.querySelector('.messages');
+        const messagesContainer = document.querySelector('.chat-messages');
         const quickActions = document.querySelectorAll('.quick-action');
 
         // Send message on button click
@@ -403,7 +407,7 @@
 
         // Send message on Enter key
         chatInput.addEventListener('keypress', function(e) {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isProcessing) {
                 sendMessage();
             }
         });
@@ -417,27 +421,77 @@
             });
         });
 
-        function sendMessage() {
-            const message = chatInput.value.trim();
-            if (!message) return;
+        // Get CSRF token
+        function getCsrfToken() {
+            const name = 'csrftoken';
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
 
-            // Add user message
+        async function sendMessage() {
+            const message = chatInput.value.trim();
+            if (!message || isProcessing) return;
+
+            isProcessing = true;
+            sendBtn.disabled = true;
+
+            // Add user message to display
             addMessage(message, 'user');
+            chatHistory.push({ role: 'user', content: message });
             chatInput.value = '';
 
-            // Simulate AI response
-            setTimeout(() => {
-                const responses = [
-                    'I\'ve processed your request. Your lights are now on.',
-                    'Temperature adjusted to 22°C. This should save you about 5% on energy costs.',
-                    'All doors are locked and secure. Your home is protected.',
-                    'Current energy usage is 2.4 kW. Would you like energy-saving recommendations?',
-                    'I\'ve enabled Night Mode. All lights are dimmed and security is active.',
-                    'Your home is running smoothly. All systems are operating normally.'
-                ];
-                const randomResponse = responses[Math.floor(Math.random() * responses.length)];
-                addMessage(randomResponse, 'assistant');
-            }, 500);
+            // Show typing indicator
+            showTypingIndicator();
+
+            try {
+                // Send to backend
+                const response = await fetch('/ai/api/chat/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCsrfToken()
+                    },
+                    body: JSON.stringify({
+                        message: message,
+                        history: chatHistory.slice(-10) // Send last 10 messages for context
+                    })
+                });
+
+                const data = await response.json();
+
+                // Remove typing indicator
+                removeTypingIndicator();
+
+                if (data.success) {
+                    const aiResponse = data.response;
+                    addMessage(aiResponse, 'assistant');
+                    chatHistory.push({ role: 'assistant', content: aiResponse });
+                } else {
+                    const errorMsg = data.error || 'Sorry, I encountered an error. Please try again.';
+                    addMessage(errorMsg, 'assistant');
+                    chatHistory.push({ role: 'assistant', content: errorMsg });
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                removeTypingIndicator();
+                const errorMsg = 'Sorry, I encountered a connection error. Please try again.';
+                addMessage(errorMsg, 'assistant');
+                chatHistory.push({ role: 'assistant', content: errorMsg });
+            } finally {
+                isProcessing = false;
+                sendBtn.disabled = false;
+                chatInput.focus();
+            }
         }
 
         function addMessage(text, sender) {
@@ -454,7 +508,9 @@
 
             const messageContent = document.createElement('div');
             messageContent.className = 'message-content';
-            messageContent.textContent = text;
+
+            // Support markdown-like formatting
+            messageContent.innerHTML = formatMessage(text);
 
             const messageTime = document.createElement('div');
             messageTime.className = 'message-time';
@@ -475,6 +531,44 @@
             messageDiv.style.animation = 'slideUp 0.3s ease';
         }
 
+        function formatMessage(text) {
+            // Convert markdown-like formatting to HTML
+            let html = text
+                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*(.*?)\*/g, '<em>$1</em>')
+                .replace(/\n/g, '<br>');
+            return html;
+        }
+
+        function showTypingIndicator() {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message assistant typing-indicator';
+            messageDiv.id = 'typing-indicator';
+
+            const avatar = document.createElement('div');
+            avatar.className = 'message-avatar';
+            avatar.innerHTML = '<i class="fas fa-robot"></i>';
+
+            const contentDiv = document.createElement('div');
+            const dots = document.createElement('div');
+            dots.className = 'typing-dots';
+            dots.innerHTML = '<span></span><span></span><span></span>';
+
+            contentDiv.appendChild(dots);
+            messageDiv.appendChild(avatar);
+            messageDiv.appendChild(contentDiv);
+
+            messagesContainer.appendChild(messageDiv);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        function removeTypingIndicator() {
+            const indicator = document.getElementById('typing-indicator');
+            if (indicator) {
+                indicator.remove();
+            }
+        }
+
         // Add animation styles
         const style = document.createElement('style');
         style.textContent = `
@@ -487,6 +581,44 @@
                     opacity: 1;
                     transform: translateY(0);
                 }
+            }
+
+            .typing-dots {
+                display: flex;
+                gap: 4px;
+                align-items: center;
+            }
+
+            .typing-dots span {
+                width: 8px;
+                height: 8px;
+                background: #00ffff;
+                border-radius: 50%;
+                animation: typing 1.4s infinite;
+            }
+
+            .typing-dots span:nth-child(2) {
+                animation-delay: 0.2s;
+            }
+
+            .typing-dots span:nth-child(3) {
+                animation-delay: 0.4s;
+            }
+
+            @keyframes typing {
+                0%, 60%, 100% {
+                    opacity: 0.3;
+                    transform: translateY(0);
+                }
+                30% {
+                    opacity: 1;
+                    transform: translateY(-10px);
+                }
+            }
+
+            .send-btn:disabled {
+                opacity: 0.5;
+                cursor: not-allowed;
             }
         `;
         document.head.appendChild(style);
