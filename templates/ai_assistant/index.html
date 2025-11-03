@@ -87,6 +87,24 @@
             display: flex;
             flex-direction: column;
             gap: 15px;
+            background: linear-gradient(180deg, rgba(15, 15, 30, 0.5) 0%, rgba(15, 15, 30, 0.8) 100%);
+        }
+
+        .chat-messages::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .chat-messages::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .chat-messages::-webkit-scrollbar-thumb {
+            background: rgba(0, 255, 255, 0.3);
+            border-radius: 4px;
+        }
+
+        .chat-messages::-webkit-scrollbar-thumb:hover {
+            background: rgba(0, 255, 255, 0.5);
         }
 
         .message {
@@ -227,30 +245,39 @@
             transform: translateY(0);
         }
 
+        .suggestions-container {
+            padding: 20px 0;
+        }
+
         .suggestions {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 10px;
-            margin-bottom: 15px;
+            gap: 12px;
         }
 
         .suggestion-card {
             background: rgba(255, 255, 255, 0.05);
             border: 1px solid rgba(0, 255, 255, 0.2);
-            border-radius: 8px;
-            padding: 12px;
+            border-radius: 10px;
+            padding: 16px;
             cursor: pointer;
             transition: all 0.3s ease;
-            font-size: 13px;
+            font-size: 14px;
+            text-align: center;
+            font-weight: 500;
         }
 
         .suggestion-card:hover {
-            background: rgba(0, 255, 255, 0.1);
+            background: rgba(0, 255, 255, 0.15);
             border-color: #00ffff;
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(0, 255, 255, 0.2);
         }
 
         .suggestion-card i {
-            margin-right: 8px;
+            display: block;
+            margin-bottom: 8px;
+            font-size: 24px;
             color: #00ffff;
         }
 
@@ -292,92 +319,48 @@
                 <span>SafeNest AI Assistant</span>
             </div>
             <div class="chat-header-actions">
-                <button class="header-btn"><i class="fas fa-history"></i> History</button>
-                <button class="header-btn"><i class="fas fa-cog"></i> Settings</button>
+                <button class="header-btn" onclick="clearChat()"><i class="fas fa-trash"></i> Clear Chat</button>
+                <button class="header-btn" onclick="checkAIStatus()"><i class="fas fa-circle" id="status-icon" style="color: #00ff00;"></i> Status</button>
             </div>
         </div>
 
         <!-- Chat Messages -->
-        <div class="chat-messages">
+        <div class="chat-messages" id="chat-messages">
             <!-- Welcome Message -->
             <div class="message assistant">
                 <div class="message-avatar"><i class="fas fa-robot"></i></div>
                 <div>
                     <div class="message-content">
-                        <strong>Welcome to SafeNest AI!</strong><br>
-                        I'm your intelligent home assistant. I can help you control devices, answer questions about your home, and provide smart recommendations. What can I help you with today?
+                        <strong>Welcome to SafeNest AI!</strong><br><br>
+                        I'm your intelligent home assistant powered by advanced AI. I can help you with:
+                        <br><br>
+                        🏠 <strong>Smart Home Control</strong> - Manage devices, lights, thermostats<br>
+                        ⚡ <strong>Energy Management</strong> - Monitor usage and optimize consumption<br>
+                        🔒 <strong>Security</strong> - Check status and manage security systems<br>
+                        🏗️ <strong>Architecture & Design</strong> - Get design advice and recommendations<br>
+                        🤖 <strong>Automation</strong> - Create smart routines and schedules<br>
+                        <br>
+                        What can I help you with today?
                     </div>
                     <div class="message-time">Just now</div>
                 </div>
             </div>
 
             <!-- Suggestions -->
-            <div class="message assistant">
-                <div class="message-avatar"><i class="fas fa-lightbulb"></i></div>
-                <div>
-                    <div class="suggestions">
-                        <div class="suggestion-card"><i class="fas fa-lightbulb"></i> Turn on lights</div>
-                        <div class="suggestion-card"><i class="fas fa-thermometer-half"></i> Set temperature</div>
-                        <div class="suggestion-card"><i class="fas fa-lock"></i> Lock doors</div>
-                        <div class="suggestion-card"><i class="fas fa-bolt"></i> Energy status</div>
+            <div class="suggestions-container">
+                <div class="suggestions">
+                    <div class="suggestion-card" onclick="sendSuggestion('What is my current energy usage?')">
+                        <i class="fas fa-bolt"></i> Energy Status
                     </div>
-                </div>
-            </div>
-
-            <!-- User Message -->
-            <div class="message user">
-                <div>
-                    <div class="message-content">
-                        What's my current energy usage?
+                    <div class="suggestion-card" onclick="sendSuggestion('How can I improve my home security?')">
+                        <i class="fas fa-shield-alt"></i> Security Tips
                     </div>
-                    <div class="message-time">2 minutes ago</div>
-                </div>
-                <div class="message-avatar"><i class="fas fa-user"></i></div>
-            </div>
-
-            <!-- Assistant Response -->
-            <div class="message assistant">
-                <div class="message-avatar"><i class="fas fa-robot"></i></div>
-                <div>
-                    <div class="message-content">
-                        Your current energy usage is <strong>2.4 kW</strong>. This is about 12% higher than yesterday. Your main consumers are:<br><br>
-                        • Thermostat: 1.2 kW (50%)<br>
-                        • Lighting: 0.6 kW (25%)<br>
-                        • Appliances: 0.4 kW (17%)<br><br>
-                        Would you like me to suggest ways to reduce consumption?
+                    <div class="suggestion-card" onclick="sendSuggestion('Give me smart home automation ideas')">
+                        <i class="fas fa-cogs"></i> Automation Ideas
                     </div>
-                    <div class="message-time">1 minute ago</div>
-                </div>
-            </div>
-
-            <!-- User Message -->
-            <div class="message user">
-                <div>
-                    <div class="message-content">
-                        Yes, please give me some tips
+                    <div class="suggestion-card" onclick="sendSuggestion('Help me design a modern living room')">
+                        <i class="fas fa-cube"></i> Design Help
                     </div>
-                    <div class="message-time">1 minute ago</div>
-                </div>
-                <div class="message-avatar"><i class="fas fa-user"></i></div>
-            </div>
-
-            <!-- Assistant Response -->
-            <div class="message assistant">
-                <div class="message-avatar"><i class="fas fa-robot"></i></div>
-                <div>
-                    <div class="message-content">
-                        Here are my top energy-saving recommendations:<br><br>
-                        <strong>1. Thermostat Optimization</strong><br>
-                        Reduce temperature by 2°C to save ~10% on heating costs<br><br>
-                        <strong>2. Lighting Upgrade</strong><br>
-                        Switch to LED bulbs for 75% energy savings<br><br>
-                        <strong>3. Smart Scheduling</strong><br>
-                        Use automation to optimize peak hour usage<br><br>
-                        <strong>4. Device Management</strong><br>
-                        Unplug devices when not in use to eliminate phantom power<br><br>
-                        Would you like me to implement any of these changes?
-                    </div>
-                    <div class="message-time">Just now</div>
                 </div>
             </div>
         </div>
@@ -399,7 +382,7 @@
 
         const chatInput = document.querySelector('.chat-input');
         const sendBtn = document.querySelector('.send-btn');
-        const messagesContainer = document.querySelector('.chat-messages');
+        const messagesContainer = document.querySelector('#chat-messages');
         const quickActions = document.querySelectorAll('.quick-action');
 
         // Send message on button click
@@ -420,6 +403,17 @@
                 sendMessage();
             });
         });
+
+        // Send suggestion function
+        function sendSuggestion(text) {
+            chatInput.value = text;
+            sendMessage();
+            // Hide suggestions after first use
+            const suggestionsContainer = document.querySelector('.suggestions-container');
+            if (suggestionsContainer) {
+                suggestionsContainer.style.display = 'none';
+            }
+        }
 
         // Get CSRF token
         function getCsrfToken() {
@@ -623,8 +617,71 @@
         `;
         document.head.appendChild(style);
 
+        // Clear chat function
+        function clearChat() {
+            if (confirm('Are you sure you want to clear the chat history?')) {
+                chatHistory = [];
+                messagesContainer.innerHTML = `
+                    <div class="message assistant">
+                        <div class="message-avatar"><i class="fas fa-robot"></i></div>
+                        <div>
+                            <div class="message-content">
+                                <strong>Chat cleared!</strong><br>
+                                How can I help you today?
+                            </div>
+                            <div class="message-time">Just now</div>
+                        </div>
+                    </div>
+                `;
+                // Show suggestions again
+                const suggestionsHTML = `
+                    <div class="suggestions-container">
+                        <div class="suggestions">
+                            <div class="suggestion-card" onclick="sendSuggestion('What is my current energy usage?')">
+                                <i class="fas fa-bolt"></i> Energy Status
+                            </div>
+                            <div class="suggestion-card" onclick="sendSuggestion('How can I improve my home security?')">
+                                <i class="fas fa-shield-alt"></i> Security Tips
+                            </div>
+                            <div class="suggestion-card" onclick="sendSuggestion('Give me smart home automation ideas')">
+                                <i class="fas fa-cogs"></i> Automation Ideas
+                            </div>
+                            <div class="suggestion-card" onclick="sendSuggestion('Help me design a modern living room')">
+                                <i class="fas fa-cube"></i> Design Help
+                            </div>
+                        </div>
+                    </div>
+                `;
+                messagesContainer.innerHTML += suggestionsHTML;
+            }
+        }
+
+        // Check AI status
+        async function checkAIStatus() {
+            try {
+                const response = await fetch('/ai/api/status/');
+                const data = await response.json();
+
+                const statusIcon = document.getElementById('status-icon');
+                if (data.openrouter_available) {
+                    statusIcon.style.color = '#00ff00';
+                    alert(`✅ AI Status: Online\n\nModel: ${data.model}\nVersion: ${data.version}\nOpenRouter: Connected`);
+                } else {
+                    statusIcon.style.color = '#ffaa00';
+                    alert(`⚠️ AI Status: Fallback Mode\n\nOpenRouter API not configured.\nUsing built-in responses.`);
+                }
+            } catch (error) {
+                const statusIcon = document.getElementById('status-icon');
+                statusIcon.style.color = '#ff0000';
+                alert('❌ AI Status: Offline\n\nCannot connect to AI service.');
+            }
+        }
+
         // Focus on input on load
         chatInput.focus();
+
+        // Check AI status on load
+        checkAIStatus();
     </script>
 </body>
 </html>
