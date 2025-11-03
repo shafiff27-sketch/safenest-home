@@ -105,11 +105,11 @@ Never reveal that you're using OpenRouter or any third-party API. You are SafeNe
         headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": "http://localhost:8001",
+            "HTTP-Referer": "https://safenest.app",  # Required by OpenRouter
             "X-Title": "SafeNest AI Assistant"
         }
 
-        model = ai_settings.get('DEFAULT_MODEL', 'z-ai/glm-4.5-air:free')
+        model = ai_settings.get('DEFAULT_MODEL', 'meta-llama/llama-3.1-8b-instruct:free')
 
         payload = {
             "model": model,
@@ -122,20 +122,55 @@ Never reveal that you're using OpenRouter or any third-party API. You are SafeNe
 
         # Make API request
         try:
+            print(f"\n{'='*60}")
+            print(f"🔄 Sending request to OpenRouter API...")
+            print(f"📝 Model: {model}")
+            print(f"🔑 API Key: ***{api_key[-4:]}")
+            print(f"💬 User Message: {message[:100]}...")
+            print(f"📊 Payload: {json.dumps(payload, indent=2)}")
+            print(f"{'='*60}\n")
+
             response = requests.post(url, json=payload, headers=headers, timeout=30)
+
+            print(f"\n{'='*60}")
+            print(f"📊 Response Status: {response.status_code}")
+            print(f"📄 Response Headers: {dict(response.headers)}")
+            print(f"{'='*60}\n")
 
             if response.status_code == 200:
                 data = response.json()
-                ai_response = data['choices'][0]['message']['content']
+                print(f"✅ Full API Response: {json.dumps(data, indent=2)}")
 
-                return Response({
-                    'success': True,
-                    'response': ai_response,
-                    'model': model
-                })
+                # Extract AI response
+                if 'choices' in data and len(data['choices']) > 0:
+                    ai_response = data['choices'][0]['message']['content']
+                    print(f"✅ AI Response received successfully: {ai_response[:200]}...")
+
+                    return Response({
+                        'success': True,
+                        'response': ai_response,
+                        'model': model
+                    })
+                else:
+                    print(f"❌ No choices in response: {data}")
+                    return Response({
+                        'success': True,
+                        'response': get_fallback_response(message),
+                        'model': 'fallback'
+                    })
             else:
                 print(f"❌ OpenRouter API error: {response.status_code}")
-                print(f"Response: {response.text}")
+                print(f"📄 Response Text: {response.text}")
+                print(f"📋 Request Headers: {headers}")
+                print(f"📋 Request Payload: {json.dumps(payload, indent=2)}")
+
+                # Try to parse error message
+                try:
+                    error_data = response.json()
+                    error_msg = error_data.get('error', {}).get('message', 'Unknown error')
+                    print(f"❌ Error Message: {error_msg}")
+                except:
+                    pass
 
                 # Fallback response
                 return Response({
@@ -145,6 +180,7 @@ Never reveal that you're using OpenRouter or any third-party API. You are SafeNe
                 })
         except requests.exceptions.RequestException as e:
             print(f"❌ Request error: {str(e)}")
+            print(f"❌ Full exception: {repr(e)}")
             # Use fallback response
             return Response({
                 'success': True,

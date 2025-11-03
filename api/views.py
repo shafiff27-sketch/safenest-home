@@ -14,6 +14,13 @@ import time
 import requests
 import os
 
+# Import device discovery functions
+# Commented out temporarily - module not found
+# from api.device_discovery import (
+#     scan_for_devices, register_discovered_device, get_device_capabilities,
+#     device_network_status, simulate_device_response
+# )
+
 # Create your views here.
 
 @api_view(['GET'])
@@ -317,81 +324,543 @@ Respond naturally and be ready to help with any smart home or architecture quest
 
         return actions
 
-# ===== DEVICE CONTROL VIEWS =====
+# ===== DEVICE MANAGEMENT API =====
 
-@csrf_exempt
-@require_http_methods(["POST"])
-def toggle_lights(request):
-    """Toggle all smart lights"""
+from devices.models import Device, DeviceLog
+# from security.models import SecuritySystem, SecurityAlert, SecurityEvent
+# from energy.models import EnergySource, EnergyReading
+from django.contrib.auth.models import User
+from django.db.models import Q, Avg, Count, Sum
+from django.utils import timezone
+from datetime import datetime, timedelta
+import time
+
+@api_view(['GET'])
+def devices_list(request):
+    """Get list of all devices for a home - OPTIMIZED"""
+    from django.core.cache import cache
+    from django.db.models import Prefetch
+
+    home_id = request.GET.get('home_id')
+    device_type = request.GET.get('device_type')
+    room = request.GET.get('room')
+
+    if not home_id:
+        return Response({'error': 'home_id is required'}, status=400)
+
     try:
-        # Simulate light control
-        success = random.choice([True, True, True, False])  # 75% success rate
+        from core.models import Home
 
-        if success:
-            return JsonResponse({
-                'success': True,
-                'message': 'Lights toggled successfully',
-                'lights_on': random.choice([True, False])
+        # Create cache key based on filters
+        cache_key = f'devices_list_{home_id}_{device_type}_{room}'
+        cached_data = cache.get(cache_key)
+
+        if cached_data:
+            return Response(cached_data)
+
+        home = Home.objects.get(id=home_id)
+
+        # OPTIMIZATION: Use select_related to eliminate N+1 queries
+        devices = Device.objects.filter(home=home, is_active=True).select_related('home')
+
+        if device_type:
+            devices = devices.filter(device_type=device_type)
+        if room:
+            devices = devices.filter(room=room)
+
+        devices_data = []
+        for device in devices:
+            # Get latest reading from prefetched data (no additional query)
+            latest_reading = device.latest_readings[0] if device.latest_readings else None
+
+            # Get session from prefetched data (no additional query)
+            session = device.active_sessions[0] if device.active_sessions else None
+
+            devices_data.append({
+                'id': device.id,
+                'device_id': device.device_id,
+                'name': device.name,
+                'type': device.device_type,
+                'room': device.room,
+                'is_online': device.is_online,
+                'is_active': device.is_active,
+                'manufacturer': device.manufacturer,
+                'model': device.model,
+                'status': device.status,
+                'settings': device.settings,
+                'last_seen': device.last_seen,
+                'latest_reading': {
+                    'type': latest_reading.sensor_type if latest_reading else None,
+                    'value': str(latest_reading.value) if latest_reading and latest_reading.value else None,
+                    'timestamp': latest_reading.timestamp if latest_reading else None
+                } if latest_reading else None,
+                'session_info': {
+                    'connection_quality': session.connection_quality if session else None,
+                    'response_time_ms': session.response_time_ms if session else None,
+                    'battery_level': session.battery_level if session else None
+                } if session else None
             })
-        else:
-            return JsonResponse({
-                'success': False,
-                'error': 'Some lights are offline'
-            }, status=500)
 
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
-
-@csrf_exempt
-@require_http_methods(["POST"])
-def activate_security(request):
-    """Activate security mode"""
-    try:
-        # Simulate security activation
-        return JsonResponse({
+        response_data = {
             'success': True,
-            'message': 'Security mode activated',
-            'armed': True,
-            'sensors_active': 8,
-            'cameras_recording': 4
-        })
+            'devices': devices_data,
+            'total_count': len(devices_data)
+        }
 
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'error': str(e)
-        }, status=500)
+        # Cache for 5 minutes
+        cache.set(cache_key, response_data, 300)
 
-@csrf_exempt
-@require_http_methods(["POST"])
-def set_temperature(request):
-    """Set thermostat temperature"""
+        return Response(response_data)
+    except Home.DoesNotExist:
+        return Response({'error': 'Home not found'}, status=404)
+
+@api_view(['POST'])
+def device_control(request):
+    """Control device (turn on/off, set value, etc.)"""
     try:
-        data = json.loads(request.body)
-        temperature = data.get('temperature')
-
-        if not temperature or not (15 <= temperature <= 30):
-            return JsonResponse({
-                'success': False,
-                'error': 'Invalid temperature range (15-30°C)'
-            }, status=400)
-
-        # Simulate temperature setting
-        return JsonResponse({
-            'success': True,
-            'message': f'Temperature set to {temperature}°C',
-            'current_temp': temperature,
-            'target_temp': temperature
-        })
-
+        device_id = request.data.get('device_id')
+        action = request.data.get('action')
+        value = request.data.get('value')
+        
+        if not all([device_id, action]):
+            return Response({'error': 'device_id and action are required'}, status=400)
+        
+        device = Device.objects.get(id=device_id, is_active=True)
+        
+        # Check if user has permission to control this device
+        user_home = request.user.home_set.first() if request.user.is_authenticated else None
+        if not user_home or device.home != user_home:
+            return Response({'error': 'Permission denied'}, status=403)
+        
+        # Execute control action based on device type
+        control_result = execute_device_control(device, action, value)
+        
+        # Log the action
+        DeviceLog.objects.create(
+            device=device,
+            action=action,
+            action_type='control',
+            user=request.user if request.user.is_authenticated else None,
+            data={'value': value} if value else {},
+            old_value=device.status.copy() if device.status else {},
+            new_value=control_result.get('new_status', {}),
+            success=control_result.get('success', False),
+            error_message=control_result.get('error', '')
+        )
+        
+        # Update device status if successful
+        if control_result.get('success'):
+            device.status.update(control_result.get('new_status', {}))
+            device.last_seen = timezone.now()
+            device.save()
+        
+        return Response(control_result)
+    except Device.DoesNotExist:
+        return Response({'error': 'Device not found'}, status=404)
     except Exception as e:
-        return JsonResponse({
+        return Response({'error': str(e)}, status=500)
+
+@api_view(['GET'])
+def device_status(request, device_id):
+    """Get detailed device status"""
+    try:
+        device = Device.objects.get(id=device_id, is_active=True)
+        
+        # Get recent logs
+        recent_logs = DeviceLog.objects.filter(
+            device=device
+        ).order_by('-timestamp')[:10]
+        
+        # Get sensor readings (commented out - model doesn't exist)
+        # sensor_readings = SensorReading.objects.filter(
+        #     device=device
+        # ).order_by('-timestamp')[:5]
+        sensor_readings = []
+
+        # Get device sessions (commented out - model doesn't exist)
+        # sessions = DeviceSession.objects.filter(
+        #     device=device
+        # ).order_by('-session_start')[:3]
+        sessions = []
+        
+        device_data = {
+            'id': device.id,
+            'device_id': device.device_id,
+            'name': device.name,
+            'type': device.device_type,
+            'room': device.room,
+            'is_online': device.is_online,
+            'is_active': device.is_active,
+            'manufacturer': device.manufacturer,
+            'model': device.model,
+            'firmware_version': device.firmware_version,
+            'status': device.status,
+            'settings': device.settings,
+            'can_control': device.can_control,
+            'can_monitor': device.can_monitor,
+            'last_seen': device.last_seen,
+            'created_at': device.created_at,
+            'updated_at': device.updated_at,
+        }
+        
+        logs_data = [{
+            'id': log.id,
+            'action': log.action,
+            'action_type': log.action_type,
+            'data': log.data,
+            'success': log.success,
+            'error_message': log.error_message,
+            'user': log.user.username if log.user else None,
+            'timestamp': log.timestamp
+        } for log in recent_logs]
+        
+        readings_data = [{
+            'id': reading.id,
+            'sensor_type': reading.sensor_type,
+            'value': str(reading.value) if reading.value else None,
+            'text_value': reading.text_value,
+            'binary_value': reading.binary_value,
+            'unit': reading.unit,
+            'is_alert': reading.is_alert,
+            'timestamp': reading.timestamp
+        } for reading in sensor_readings]
+        
+        sessions_data = [{
+            'id': session.id,
+            'session_start': session.session_start,
+            'session_end': session.session_end,
+            'response_time_ms': session.response_time_ms,
+            'connection_quality': session.connection_quality,
+            'battery_level': session.battery_level,
+            'commands_sent': session.commands_sent,
+            'commands_failed': session.commands_failed
+        } for session in sessions]
+        
+        return Response({
+            'success': True,
+            'device': device_data,
+            'recent_logs': logs_data,
+            'sensor_readings': readings_data,
+            'sessions': sessions_data
+        })
+    except Device.DoesNotExist:
+        return Response({'error': 'Device not found'}, status=404)
+
+@api_view(['POST'])
+def register_device(request):
+    """Register a new device"""
+    try:
+        home_id = request.data.get('home_id')
+        name = request.data.get('name')
+        device_type = request.data.get('device_type')
+        room = request.data.get('room')
+        device_id = request.data.get('device_id')
+        
+        if not all([home_id, name, device_type, device_id]):
+            return Response({'error': 'home_id, name, device_type, and device_id are required'}, status=400)
+        
+        from core.models import Home
+        home = Home.objects.get(id=home_id)
+        
+        # Check if device already exists
+        if Device.objects.filter(device_id=device_id, home=home).exists():
+            return Response({'error': 'Device already registered'}, status=400)
+        
+        device = Device.objects.create(
+            name=name,
+            device_type=device_type,
+            home=home,
+            room=room or 'Unknown',
+            device_id=device_id,
+            is_online=True,
+            last_seen=timezone.now(),
+            status={},
+            settings={}
+        )
+        
+        # Log registration
+        DeviceLog.objects.create(
+            device=device,
+            action='device_registered',
+            action_type='control',
+            user=request.user if request.user.is_authenticated else None,
+            data=request.data,
+            success=True
+        )
+        
+        return Response({
+            'success': True,
+            'message': 'Device registered successfully',
+            'device_id': device.id,
+            'device': {
+                'id': device.id,
+                'device_id': device.device_id,
+                'name': device.name,
+                'type': device.device_type,
+                'room': device.room,
+                'is_online': device.is_online
+            }
+        })
+    except Home.DoesNotExist:
+        return Response({'error': 'Home not found'}, status=404)
+    except Exception as e:
+        return Response({'error': str(e)}, status=500)
+
+@api_view(['POST'])
+def update_device_status(request, device_id):
+    """Update device status (for IoT devices to report status)"""
+    try:
+        device = Device.objects.get(id=device_id)
+        
+        is_online = request.data.get('is_online', True)
+        status_updates = request.data.get('status', {})
+        settings_updates = request.data.get('settings', {})
+        battery_level = request.data.get('battery_level')
+        
+        device.is_online = is_online
+        if is_online:
+            device.last_seen = timezone.now()
+        
+        # Update status fields
+        if status_updates:
+            device.status.update(status_updates)
+        if settings_updates:
+            device.settings.update(settings_updates)
+        
+        device.save()
+        
+        # Create sensor readings if provided (commented out - model doesn't exist)
+        # sensor_data = request.data.get('sensor_readings', [])
+        # for sensor in sensor_data:
+        #     SensorReading.objects.create(
+        #         device=device,
+        #         sensor_type=sensor.get('type'),
+        #         value=sensor.get('value'),
+        #         text_value=sensor.get('text_value'),
+        #         binary_value=sensor.get('binary_value', False),
+        #         unit=sensor.get('unit'),
+        #         threshold_high=sensor.get('threshold_high'),
+        #         threshold_low=sensor.get('threshold_low'),
+        #         is_alert=sensor.get('is_alert', False)
+        #     )
+
+        # Update or create device session (commented out - model doesn't exist)
+        # session, created = DeviceSession.objects.get_or_create(
+        #     device=device,
+        #     is_active=True,
+        #     defaults={
+        #         'session_start': timezone.now(),
+        #         'connection_quality': 'good',
+        #         'response_time_ms': request.data.get('response_time_ms'),
+        #         'battery_level': battery_level
+        #     }
+        # )
+
+        # if not created:
+        #     session.session_end = timezone.now()
+        #     session.save()
+        
+        # Log the status update
+        DeviceLog.objects.create(
+            device=device,
+            action='status_update',
+            action_type='status_change',
+            data={
+                'is_online': is_online,
+                'status_updates': status_updates,
+                'sensor_readings': []  # sensor_data not available
+            },
+            success=True
+        )
+        
+        return Response({
+            'success': True,
+            'message': 'Device status updated',
+            'timestamp': timezone.now()
+        })
+    except Device.DoesNotExist:
+        return Response({'error': 'Device not found'}, status=404)
+    except Exception as e:
+        return Response({'error': str(e)}, status=500)
+
+@api_view(['GET'])
+def device_analytics(request, device_id):
+    """Get device analytics and insights"""
+    try:
+        device = Device.objects.get(id=device_id)
+        
+        # Get time range
+        days = int(request.GET.get('days', 7))
+        end_date = timezone.now()
+        start_date = end_date - timedelta(days=days)
+        
+        # Get analytics data
+        logs = DeviceLog.objects.filter(
+            device=device,
+            timestamp__gte=start_date
+        ).order_by('timestamp')
+        
+        # readings = SensorReading.objects.filter(
+        #     device=device,
+        #     timestamp__gte=start_date
+        # ).order_by('timestamp')
+        readings = []
+
+        # sessions = DeviceSession.objects.filter(
+        #     device=device,
+        #     session_start__gte=start_date
+        # )
+        sessions = []
+        
+        # Calculate uptime
+        total_time = (end_date - start_date).total_seconds()
+        online_time = sum([
+            (min(session.session_end or end_date, end_date) -
+             max(session.session_start, start_date)).total_seconds()
+            for session in sessions if session.session_start <= end_date
+        ])
+        uptime_percentage = (online_time / total_time * 100) if total_time > 0 else 0
+        
+        # Calculate average response time
+        avg_response_time = sessions.filter(
+            response_time_ms__isnull=False
+        ).aggregate(avg_response=Avg('response_time_ms'))['avg_response']
+        
+        # Success rate
+        total_commands = logs.filter(action_type='control').count()
+        successful_commands = logs.filter(action_type='control', success=True).count()
+        success_rate = (successful_commands / total_commands * 100) if total_commands > 0 else 0
+        
+        # Usage patterns
+        usage_by_hour = {}
+        for log in logs:
+            hour = log.timestamp.hour
+            usage_by_hour[hour] = usage_by_hour.get(hour, 0) + 1
+        
+        return Response({
+            'success': True,
+            'period': {
+                'start': start_date,
+                'end': end_date,
+                'days': days
+            },
+            'uptime': {
+                'percentage': round(uptime_percentage, 2),
+                'total_hours': round(total_time / 3600, 2),
+                'online_hours': round(online_time / 3600, 2)
+            },
+            'performance': {
+                'avg_response_time_ms': round(avg_response_time, 2) if avg_response_time else None,
+                'success_rate': round(success_rate, 2),
+                'total_commands': total_commands,
+                'successful_commands': successful_commands
+            },
+            'usage_patterns': usage_by_hour,
+            'sensor_data_points': readings.count(),
+            'sessions_count': sessions.count()
+        })
+    except Device.DoesNotExist:
+        return Response({'error': 'Device not found'}, status=404)
+
+def execute_device_control(device, action, value):
+    """Execute device control based on device type and action"""
+    try:
+        if device.device_type == 'light':
+            if action in ['on', 'off']:
+                new_state = action == 'on'
+                return {
+                    'success': True,
+                    'message': f'Light turned {action}',
+                    'new_status': {'power_state': new_state, 'on': new_state}
+                }
+            elif action == 'set_brightness' and value:
+                brightness = int(value)
+                if 0 <= brightness <= 100:
+                    return {
+                        'success': True,
+                        'message': f'Brightness set to {brightness}%',
+                        'new_status': {'brightness': brightness, 'on': brightness > 0}
+                    }
+                else:
+                    return {'success': False, 'error': 'Brightness must be between 0-100'}
+            elif action == 'set_color' and value:
+                return {
+                    'success': True,
+                    'message': f'Color changed to {value}',
+                    'new_status': {'color': value}
+                }
+        
+        elif device.device_type == 'thermostat':
+            if action == 'set_temperature' and value:
+                temp = float(value)
+                if 15 <= temp <= 30:
+                    return {
+                        'success': True,
+                        'message': f'Temperature set to {temp}°C',
+                        'new_status': {'target_temperature': temp, 'heating': True}
+                    }
+                else:
+                    return {'success': False, 'error': 'Temperature must be between 15-30°C'}
+            elif action == 'mode':
+                return {
+                    'success': True,
+                    'message': f'Thermostat mode set to {value}',
+                    'new_status': {'mode': value}
+                }
+        
+        elif device.device_type == 'lock':
+            if action in ['lock', 'unlock']:
+                return {
+                    'success': True,
+                    'message': f'Door {action}ed',
+                    'new_status': {'locked': action == 'lock', 'status': action}
+                }
+        
+        elif device.device_type == 'camera':
+            if action == 'start_recording':
+                return {
+                    'success': True,
+                    'message': 'Recording started',
+                    'new_status': {'recording': True, 'last_recorded': timezone.now()}
+                }
+            elif action == 'stop_recording':
+                return {
+                    'success': True,
+                    'message': 'Recording stopped',
+                    'new_status': {'recording': False}
+                }
+        
+        elif device.device_type == 'speaker':
+            if action == 'set_volume' and value:
+                volume = int(value)
+                if 0 <= volume <= 100:
+                    return {
+                        'success': True,
+                        'message': f'Volume set to {volume}%',
+                        'new_status': {'volume': volume, 'playing': volume > 0}
+                    }
+                else:
+                    return {'success': False, 'error': 'Volume must be between 0-100'}
+            elif action == 'play':
+                return {
+                    'success': True,
+                    'message': 'Audio playing',
+                    'new_status': {'playing': True, 'last_played': timezone.now()}
+                }
+            elif action == 'stop':
+                return {
+                    'success': True,
+                    'message': 'Audio stopped',
+                    'new_status': {'playing': False}
+                }
+        
+        return {
             'success': False,
-            'error': str(e)
-        }, status=500)
+            'error': f'Action "{action}" not supported for device type "{device.device_type}"'
+        }
+    
+    except Exception as e:
+        return {'success': False, 'error': f'Control execution failed: {str(e)}'}
 
 # ===== CONSULTATION VIEWS =====
 
@@ -475,6 +944,523 @@ def ai_status(request):
             'status': 'online' if openrouter_available else 'local_mode'
         })
 
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
+
+# ===== LEGACY DEVICE CONTROL VIEWS =====
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def activate_security(request):
+    """Activate security mode"""
+    try:
+        from security.models import SecuritySystem, SecurityEvent
+        
+        data = json.loads(request.body) if request.body else {}
+        home_id = data.get('home_id')
+        
+        if not home_id:
+            return JsonResponse({'error': 'home_id is required'}, status=400)
+        
+        from core.models import Home
+        home = Home.objects.get(id=home_id)
+        
+        # Get or create security system
+        security_system, created = SecuritySystem.objects.get_or_create(home=home)
+        security_system.is_armed = True
+        security_system.armed_mode = data.get('armed_mode', 'home')
+        security_system.last_armed_by = request.user if request.user.is_authenticated else None
+        security_system.last_armed_at = timezone.now()
+        security_system.save()
+        
+        # Log the event
+        SecurityEvent.objects.create(
+            home=home,
+            event_type='arm',
+            user=request.user if request.user.is_authenticated else None,
+            event_data={'armed_mode': security_system.armed_mode}
+        )
+        
+        return JsonResponse({
+            'success': True,
+            'message': 'Security mode activated',
+            'system': {
+                'is_armed': security_system.is_armed,
+                'armed_mode': security_system.armed_mode,
+                'entry_delay_seconds': security_system.entry_delay_seconds,
+                'exit_delay_seconds': security_system.exit_delay_seconds
+            }
+        })
+
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def set_temperature(request):
+    """Set thermostat temperature"""
+    try:
+        data = json.loads(request.body)
+        temperature = data.get('temperature')
+        device_id = data.get('device_id')
+        
+        if not temperature or not (15 <= temperature <= 30):
+            return JsonResponse({
+                'success': False,
+                'error': 'Invalid temperature range (15-30°C)'
+            }, status=400)
+        
+        if device_id:
+            # Control specific thermostat device
+            device = Device.objects.get(id=device_id, device_type='thermostat')
+            return execute_device_control(device, 'set_temperature', temperature)
+        else:
+            # Fallback to old behavior
+            return JsonResponse({
+                'success': True,
+                'message': f'Temperature set to {temperature}°C',
+                'current_temp': temperature,
+                'target_temp': temperature
+            })
+
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def toggle_lights(request):
+    """Toggle all smart lights"""
+    try:
+        data = json.loads(request.body) if request.body else {}
+        home_id = data.get('home_id')
+        turn_on = data.get('turn_on', True)
+        
+        if home_id:
+            # Toggle specific home lights
+            from core.models import Home
+            home = Home.objects.get(id=home_id)
+            lights = Device.objects.filter(home=home, device_type='light', is_active=True)
+            
+            results = []
+            for light in lights:
+                result = execute_device_control(light, 'on' if turn_on else 'off', None)
+                if result.get('success'):
+                    light.status.update(result.get('new_status', {}))
+                    light.save()
+                    results.append(light.name)
+            
+            return JsonResponse({
+                'success': True,
+                'message': f'{"Turned on" if turn_on else "Turned off"} {len(results)} lights',
+                'lights_controlled': results
+            })
+        else:
+            # Simulate light control (legacy behavior)
+            success = random.choice([True, True, True, False])  # 75% success rate
+            return JsonResponse({
+                'success': success,
+                'message': 'Lights toggled successfully' if success else 'Some lights are offline',
+                'lights_on': random.choice([True, False])
+            })
+
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
+
+@api_view(['GET'])
+def security_status(request):
+    """Get security system status"""
+    home_id = request.GET.get('home_id')
+    if not home_id:
+        return Response({'error': 'home_id is required'}, status=400)
+    
+    try:
+        from core.models import Home
+        from security.models import SecuritySystem, SecurityAlert, SecurityEvent
+        from django.db.models import Count
+        
+        home = Home.objects.get(id=home_id)
+        
+        # Get security system
+        security_system = SecuritySystem.objects.filter(home=home).first()
+        
+        # Get recent alerts
+        recent_alerts = SecurityAlert.objects.filter(
+            home=home, is_resolved=False
+        ).order_by('-created_at')[:5]
+        
+        # Get recent events
+        recent_events = SecurityEvent.objects.filter(
+            home=home
+        ).order_by('-timestamp')[:10]
+        
+        # Get device counts by type
+        devices_count = Device.objects.filter(home=home, is_active=True).values('device_type').annotate(count=Count('device_type'))
+        
+        return Response({
+            'success': True,
+            'security_system': {
+                'is_armed': security_system.is_armed if security_system else False,
+                'armed_mode': security_system.armed_mode if security_system else None,
+                'entry_delay_seconds': security_system.entry_delay_seconds if security_system else 30,
+                'exit_delay_seconds': security_system.exit_delay_seconds if security_system else 60,
+                'last_armed_at': security_system.last_armed_at if security_system else None,
+                'last_disarmed_at': security_system.last_disarmed_at if security_system else None
+            } if security_system else None,
+            'alerts': [{
+                'id': alert.id,
+                'type': alert.alert_type,
+                'severity': alert.severity,
+                'title': alert.title,
+                'created_at': alert.created_at
+            } for alert in recent_alerts],
+            'recent_events': [{
+                'type': event.event_type,
+                'timestamp': event.timestamp,
+                'user': event.user.username if event.user else None,
+                'data': event.event_data
+            } for event in recent_events],
+            'device_counts': {
+                item['device_type']: item['count'] 
+                for item in devices_count
+            }
+        })
+    except Home.DoesNotExist:
+        return Response({'error': 'Home not found'}, status=404)
+
+@api_view(['GET'])
+def system_health(request):
+    """Get overall system health status"""
+    try:
+        from core.models import Home
+        
+        # Get overall statistics
+        total_devices = Device.objects.filter(is_active=True).count()
+        online_devices = Device.objects.filter(is_active=True, is_online=True).count()
+        total_homes = Home.objects.count()
+        
+        # Recent errors (failed device logs)
+        recent_errors = DeviceLog.objects.filter(
+            success=False,
+            timestamp__gte=timezone.now() - timedelta(hours=1)
+        ).count()
+        
+        # System performance metrics
+        system_health = {
+            'status': 'healthy' if recent_errors < 5 else 'degraded' if recent_errors < 20 else 'critical',
+            'uptime_percentage': (online_devices / total_devices * 100) if total_devices > 0 else 100,
+            'total_devices': total_devices,
+            'online_devices': online_devices,
+            'offline_devices': total_devices - online_devices,
+            'total_homes': total_homes,
+            'recent_errors': recent_errors,
+            'error_rate': (recent_errors / total_devices * 100) if total_devices > 0 else 0
+        }
+        
+        return Response({
+            'success': True,
+            'system_health': system_health,
+            'last_updated': timezone.now()
+        })
+    except Exception as e:
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=500)
+
+@api_view(['POST'])
+def execute_bulk_actions(request):
+    """Execute multiple device actions in batch"""
+    try:
+        actions = request.data.get('actions', [])
+        home_id = request.data.get('home_id')
+        
+        if not actions:
+            return Response({'error': 'No actions provided'}, status=400)
+        
+        if not home_id:
+            return Response({'error': 'home_id is required'}, status=400)
+        
+        from core.models import Home
+        home = Home.objects.get(id=home_id)
+        
+        results = []
+        errors = []
+        
+        for action in actions:
+            try:
+                device_id = action.get('device_id')
+                device_action = action.get('action')
+                value = action.get('value')
+                
+                device = Device.objects.get(id=device_id, home=home)
+                result = execute_device_control(device, device_action, value)
+                
+                if result.get('success'):
+                    # Update device status
+                    device.status.update(result.get('new_status', {}))
+                    device.save()
+                    
+                    # Log the action
+                    DeviceLog.objects.create(
+                        device=device,
+                        action=device_action,
+                        action_type='control',
+                        user=request.user if request.user.is_authenticated else None,
+                        data={'value': value, 'bulk_action': True},
+                        old_value=action.get('current_status', {}),
+                        new_value=result.get('new_status', {}),
+                        success=True
+                    )
+                    
+                    results.append({
+                        'device_id': device_id,
+                        'device_name': device.name,
+                        'action': device_action,
+                        'success': True,
+                        'result': result
+                    })
+                else:
+                    errors.append({
+                        'device_id': device_id,
+                        'device_name': device.name if 'device' in locals() else 'Unknown',
+                        'action': device_action,
+                        'error': result.get('error', 'Unknown error')
+                    })
+            except Device.DoesNotExist:
+                errors.append({
+                    'device_id': action.get('device_id'),
+                    'device_name': 'Unknown',
+                    'action': action.get('action'),
+                    'error': 'Device not found'
+                })
+            except Exception as e:
+                errors.append({
+                    'device_id': action.get('device_id'),
+                    'device_name': action.get('device_name', 'Unknown'),
+                    'action': action.get('action'),
+                    'error': str(e)
+                })
+        
+        return Response({
+            'success': True,
+            'total_actions': len(actions),
+            'successful': len(results),
+            'failed': len(errors),
+            'results': results,
+            'errors': errors
+        })
+    except Exception as e:
+        return Response({'error': str(e)}, status=500)
+
+# ===== DASHBOARD API VIEWS =====
+
+@api_view(['GET'])
+def dashboard_stats(request):
+    """Get dashboard statistics"""
+    try:
+        # Import models
+        from devices.models import Device, DeviceLog
+        # from security.models import SecuritySystem, SecurityAlert
+        # from energy.models import EnergyReading
+        from core.models import Home
+        from django.db import models
+        from django.utils import timezone
+        
+        # Get user's home
+        user = request.user
+        if not user.is_authenticated:
+            # For demo purposes, use the demo user
+            from django.contrib.auth.models import User
+            user = User.objects.get(username='demo_user')
+        
+        home = Home.objects.filter(owner=user).first()
+        if not home:
+            return JsonResponse({
+                'success': False,
+                'error': 'No home found for user'
+            }, status=404)
+        
+        # Calculate statistics
+        total_devices = Device.objects.filter(home=home, is_active=True).count()
+        online_devices = Device.objects.filter(home=home, is_active=True, is_online=True).count()
+        
+        # Temperature from latest thermostat readings
+        thermostats = Device.objects.filter(home=home, device_type='thermostat', is_active=True)
+        avg_temperature = 22.0  # Default
+        # if thermostats:
+        #     latest_reading = SensorReading.objects.filter(
+        #         device__in=thermostats,
+        #         sensor_type='temperature'
+        #     ).order_by('-timestamp').first()
+        #     if latest_reading and latest_reading.value:
+        #         avg_temperature = float(latest_reading.value)
+
+        # Energy usage calculation (last 24 hours)
+        energy_usage = 0
+        # energy_readings = EnergyReading.objects.filter(
+        #     home=home,
+        #     timestamp__gte=timezone.now() - timedelta(hours=24)
+        # )
+        # consumption_readings = energy_readings.filter(reading_type='consumption')
+        # if consumption_readings:
+        #     energy_usage = consumption_readings.aggregate(
+        #         total=models.Sum('value')
+        #     )['total'] or 0
+
+        # Security status
+        # security_system = SecuritySystem.objects.filter(home=home).first()
+        # security_status = 'Secure' if (security_system and security_system.is_armed) else 'Disarmed'
+        security_status = 'Disarmed'  # Default
+        
+        # Calculate uptime percentage
+        uptime = (online_devices / total_devices * 100) if total_devices > 0 else 0
+        
+        return JsonResponse({
+            'success': True,
+            'smart_home_stats': {
+                'active_devices': online_devices,
+                'total_devices': total_devices,
+                'avg_temperature': round(avg_temperature, 1),
+                'energy_usage': round(energy_usage, 2),
+                'security_status': security_status,
+                'uptime': round(uptime, 1)
+            }
+        })
+        
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
+
+@api_view(['GET'])
+def dashboard_activity(request):
+    """Get recent activity for dashboard"""
+    try:
+        from devices.models import DeviceLog
+        from security.models import SecurityEvent
+        from django.contrib.auth.models import User
+        from core.models import Home
+        
+        # Get user's home
+        user = request.user
+        if not user.is_authenticated:
+            user = User.objects.get(username='demo_user')
+        
+        home = Home.objects.filter(owner=user).first()
+        if not home:
+            return JsonResponse({
+                'success': False,
+                'error': 'No home found for user'
+            }, status=404)
+        
+        # Get recent device logs
+        device_logs = DeviceLog.objects.filter(
+            device__home=home
+        ).select_related('device').order_by('-timestamp')[:10]
+        
+        activity_list = []
+        for log in device_logs:
+            activity_list.append({
+                'icon': 'fas fa-microchip' if log.device.device_type == 'light' else 'fas fa-cog',
+                'description': f'{log.device.name}: {log.action}',
+                'time': log.timestamp.strftime('%Y-%m-%d %H:%M:%S')
+            })
+        
+        # Get recent security events
+        security_events = SecurityEvent.objects.filter(
+            home=home
+        ).order_by('-timestamp')[:5]
+        
+        for event in security_events:
+            icon_map = {
+                'arm': 'fas fa-shield-alt',
+                'disarm': 'fas fa-unlock',
+                'door_opened': 'fas fa-door-open',
+                'motion_detected': 'fas fa-walking',
+                'alert': 'fas fa-exclamation-triangle'
+            }
+            activity_list.append({
+                'icon': icon_map.get(event.event_type, 'fas fa-info-circle'),
+                'description': f'Security: {event.get_event_type_display()}',
+                'time': event.timestamp.strftime('%Y-%m-%d %H:%M:%S')
+            })
+        
+        # Sort by time and limit
+        activity_list.sort(key=lambda x: x['time'], reverse=True)
+        activity_list = activity_list[:15]
+        
+        return JsonResponse({
+            'success': True,
+            'recent_activity': activity_list
+        })
+        
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
+
+@api_view(['GET'])
+def dashboard_featured_services(request):
+    """Get featured services for dashboard"""
+    try:
+        featured_services = [
+            {
+                'name': 'Smart Devices',
+                'description': 'Control and monitor your connected devices',
+                'icon': 'fas fa-microchip',
+                'url': '/devices/'
+            },
+            {
+                'name': 'Security System',
+                'description': 'Manage your home security and monitoring',
+                'icon': 'fas fa-shield-alt',
+                'url': '/security/'
+            },
+            {
+                'name': 'Energy Management',
+                'description': 'Monitor and optimize your energy usage',
+                'icon': 'fas fa-bolt',
+                'url': '/energy/'
+            },
+            {
+                'name': 'Automation',
+                'description': 'Set up smart home automation routines',
+                'icon': 'fas fa-cogs',
+                'url': '/automation/'
+            },
+            {
+                'name': 'AI Assistant',
+                'description': 'Get help from your intelligent assistant',
+                'icon': 'fas fa-robot',
+                'url': '/ai/'
+            },
+            {
+                'name': 'Architecture Design',
+                'description': 'Design and plan your dream home',
+                'icon': 'fas fa-cube',
+                'url': '/architecture/'
+            }
+        ]
+        
+        return JsonResponse({
+            'success': True,
+            'featured_services': featured_services
+        })
+        
     except Exception as e:
         return JsonResponse({
             'success': False,

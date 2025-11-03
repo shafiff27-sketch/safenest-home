@@ -4,15 +4,16 @@ from . import views
 app_name = 'energy'
 
 urlpatterns = [
+    # Main views
     path('', views.index, name='index'),
     path('dashboard/', views.energy_dashboard, name='dashboard'),
-    path('calculator/', views.energy_calculator, name='calculator'),
-    path('tips/', views.energy_tips, name='tips'),
-    path('add-appliance/', views.add_appliance, name='add_appliance'),
-    path('remove-appliance/<int:appliance_id>/', views.remove_appliance, name='remove_appliance'),
     
     # API endpoints
-    path('api/calculate/', views.calculate_consumption, name='api_calculate'),
+    path('api/sources/', views.energy_sources_api, name='api_sources'),
     path('api/log-reading/', views.log_energy_reading, name='api_log_reading'),
     path('api/stats/', views.energy_stats, name='api_stats'),
+    path('api/usage-chart/', views.energy_usage_chart, name='api_usage_chart'),
+    path('api/optimization/', views.create_optimization, name='api_optimization'),
+    path('api/forecasts/', views.get_energy_forecasts, name='api_forecasts'),
+    path('api/optimization-feedback/', views.submit_optimization_feedback, name='api_optimization_feedback'),
 ]

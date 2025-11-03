@@ -33,6 +33,9 @@ class UserProfile(models.Model):
     class Meta:
         verbose_name = 'User Profile'
         verbose_name_plural = 'User Profiles'
+        indexes = [
+            models.Index(fields=['user']),
+        ]
 
     def __str__(self):
         return f"{self.user.username}'s Profile"
@@ -42,11 +45,4 @@ class UserProfile(models.Model):
 def create_user_profile(sender, instance, created, **kwargs):
     """Create a user profile when a new user is created"""
     if created:
-        UserProfile.objects.create(user=instance)
-
-
-@receiver(post_save, sender=User)
-def save_user_profile(sender, instance, **kwargs):
-    """Save the user profile when the user is saved"""
-    if hasattr(instance, 'profile'):
-        instance.profile.save()
+        UserProfile.objects.get_or_create(user=instance)

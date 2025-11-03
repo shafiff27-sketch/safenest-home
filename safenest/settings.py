@@ -115,9 +115,9 @@ else:
 
 # AI Assistant Settings
 AI_ASSISTANT_SETTINGS = {
-    'DEFAULT_MODEL': 'meta-llama/llama-3.1-8b-instruct:free',  # Free model that works reliably
-    'FALLBACK_MODEL': 'meta-llama/llama-2-7b-chat:free',  # Another free fallback
-    'MAX_TOKENS': 500,
+    'DEFAULT_MODEL': config('OPENROUTER_MODEL', default='minimax/minimax-m2:free'),  # Use model from .env
+    'FALLBACK_MODEL': 'meta-llama/llama-3.1-8b-instruct:free',  # Fallback if minimax fails
+    'MAX_TOKENS': 1000,  # Increased for better responses
     'TEMPERATURE': 0.7,
     'TOP_P': 0.9,
     'TIMEOUT': 30,
