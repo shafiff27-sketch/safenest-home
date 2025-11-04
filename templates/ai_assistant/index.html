@@ -665,15 +665,21 @@
                 const statusIcon = document.getElementById('status-icon');
                 if (data.openrouter_available) {
                     statusIcon.style.color = '#00ff00';
-                    alert(`✅ AI Status: Online\n\nModel: ${data.model}\nVersion: ${data.version}\nOpenRouter: Connected`);
+                    console.log('✅ AI Status: Online');
+                    console.log(`Model: ${data.model}`);
+                    console.log(`Version: ${data.version}`);
+                    console.log('OpenRouter: Connected');
                 } else {
                     statusIcon.style.color = '#ffaa00';
-                    alert(`⚠️ AI Status: Fallback Mode\n\nOpenRouter API not configured.\nUsing built-in responses.`);
+                    console.log('⚠️ AI Status: Fallback Mode');
+                    console.log('OpenRouter API not configured.');
+                    console.log('Using built-in responses.');
                 }
             } catch (error) {
                 const statusIcon = document.getElementById('status-icon');
                 statusIcon.style.color = '#ff0000';
-                alert('❌ AI Status: Offline\n\nCannot connect to AI service.');
+                console.log('❌ AI Status: Offline');
+                console.log('Cannot connect to AI service.');
             }
         }
 
