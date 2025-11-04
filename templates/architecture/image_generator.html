@@ -436,9 +436,25 @@
             }
         });
 
-        function generateImage() {
+        function getCsrfToken() {
+            const name = 'csrftoken';
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+
+        async function generateImage() {
             const prompt = promptInput.value.trim();
-            
+
             if (!prompt) {
                 alert('Please enter a description for your architectural vision!');
                 promptInput.focus();
@@ -446,35 +462,78 @@
             }
 
             currentPrompt = prompt;
-            
+
             // Show loading state
             generateBtn.classList.add('loading');
             generateBtn.disabled = true;
             resultSection.classList.remove('show');
 
-            // Simulate API call (replace with actual API call later)
-            setTimeout(() => {
-                // For now, show placeholder
-                displayGeneratedImage(null);
+            try {
+                console.log('🎨 Sending request to generate image...');
+                console.log('📝 Prompt:', prompt);
+
+                // Call the backend API
+                const response = await fetch('/architecture/api/generate-image/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCsrfToken()
+                    },
+                    body: JSON.stringify({
+                        prompt: prompt
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    console.log('✅ Image generated successfully!');
+                    console.log('🌐 Image URL:', data.image_url);
+                    console.log('⏱️ Generation time:', data.generation_time, 'seconds');
+
+                    // Display the generated image
+                    displayGeneratedImage(data.image_url, data);
+                } else {
+                    console.error('❌ Error:', data.error);
+                    alert('Error: ' + data.error);
+                    generateBtn.classList.remove('loading');
+                    generateBtn.disabled = false;
+                }
+
+            } catch (error) {
+                console.error('❌ Network error:', error);
+                alert('Network error: ' + error.message + '\n\nMake sure:\n1. Django server is running\n2. Stable Diffusion is running on http://127.0.0.1:7860\n3. Stable Diffusion was started with --api flag');
                 generateBtn.classList.remove('loading');
                 generateBtn.disabled = false;
-            }, 2000);
+            }
         }
 
-        function displayGeneratedImage(imageUrl) {
+        function displayGeneratedImage(imageUrl, data) {
             currentImageUrl = imageUrl;
-            
+
+            // Remove loading state
+            generateBtn.classList.remove('loading');
+            generateBtn.disabled = false;
+
             if (imageUrl) {
-                imageContainer.innerHTML = `<img src="${imageUrl}" alt="Generated Architecture" class="generated-image">`;
+                // Display the actual generated image
+                imageContainer.innerHTML = `
+                    <img src="${imageUrl}" alt="Generated Architecture" class="generated-image" style="width: 100%; height: auto; display: block;">
+                `;
+
+                // Show generation info if available
+                if (data && data.generation_time) {
+                    console.log(`✨ Image generated in ${data.generation_time} seconds`);
+                }
             } else {
-                // Show placeholder for now
+                // Show error placeholder
                 imageContainer.innerHTML = `
                     <div class="image-placeholder">
-                        <i class="fas fa-check-circle placeholder-icon" style="color: #00ffff;"></i>
+                        <i class="fas fa-exclamation-circle placeholder-icon" style="color: #ff9800;"></i>
                     </div>
                 `;
             }
-            
+
             resultSection.classList.add('show');
         }
 

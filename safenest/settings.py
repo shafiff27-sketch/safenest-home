@@ -111,7 +111,7 @@ OPENROUTER_API_KEY = config('OPENROUTER_API_KEY', default=None)
 if OPENROUTER_API_KEY:
     print(f"✅ OpenRouter API Key loaded: ***{OPENROUTER_API_KEY[-4:]}")
 else:
-    print("❌ OpenRouter API Key not found in environment")
+    print("[ERROR] OpenRouter API Key not found in environment")
 
 # AI Assistant Settings
 AI_ASSISTANT_SETTINGS = {
