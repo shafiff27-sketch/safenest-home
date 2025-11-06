@@ -76,11 +76,11 @@ class AIChatView(View):
             try:
                 response = self.get_openrouter_response(message, history)
                 if not response:
-                    print("🔄 Using fallback response system")
+                    print("Using fallback response system")
                     response = self.generate_fallback_response(message.lower(), history)
             except Exception as e:
-                print(f"❌ OpenRouter API error: {e}")
-                print("🔄 Using fallback response system")
+                print(f"OpenRouter API error: {e}")
+                print("Using fallback response system")
                 response = self.generate_fallback_response(message.lower(), history)
 
             actions = self.get_suggested_actions(message.lower())
@@ -105,11 +105,11 @@ class AIChatView(View):
         api_key = getattr(settings, 'OPENROUTER_API_KEY', None)
 
         if not api_key:
-            print("❌ OpenRouter API key not found. Please set OPENROUTER_API_KEY in your .env file")
+            print("OpenRouter API key not found. Please set OPENROUTER_API_KEY in your .env file")
             return None
 
         if not api_key.startswith('sk-or-'):
-            print(f"⚠️  API key format might be incorrect. Expected format: sk-or-... Got: {api_key[:10]}...")
+            print(f"API key format might be incorrect. Expected format: sk-or-... Got: {api_key[:10]}...")
             # Continue anyway as some keys might have different formats
 
         # Prepare conversation history for context
@@ -206,17 +206,17 @@ Respond naturally and be ready to help with any smart home or architecture quest
                     return None
             else:
                 error_text = response.text[:200] if response.text else "No error message"
-                print(f"   ❌ HTTP {response.status_code}: {error_text}")
+                print(f"   HTTP {response.status_code}: {error_text}")
                 return None
 
         except requests.exceptions.Timeout as e:
-            print(f"❌ OpenRouter API timeout: {e}")
+            print(f"OpenRouter API timeout: {e}")
             return None
         except requests.exceptions.ConnectionError as e:
-            print(f"❌ OpenRouter API connection error: {e}")
+            print(f"OpenRouter API connection error: {e}")
             return None
         except requests.exceptions.HTTPError as e:
-            print(f"❌ OpenRouter API HTTP error: {e}")
+            print(f"OpenRouter API HTTP error: {e}")
             print(f"   Response: {response.text if 'response' in locals() else 'No response'}")
             return None
         except requests.exceptions.RequestException as e:

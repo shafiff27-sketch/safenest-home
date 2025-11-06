@@ -42,6 +42,9 @@ def ai_commands(request):
 @api_view(['POST'])
 def chat_message(request):
     """Process AI chat message using OpenRouter API"""
+    message = ''  # Initialize message variable
+    history = []  # Initialize history variable
+    
     try:
         message = request.data.get('message', '').strip()
         history = request.data.get('history', [])
@@ -56,7 +59,7 @@ def chat_message(request):
         api_key = getattr(settings, 'OPENROUTER_API_KEY', None)
 
         if not api_key:
-            print("❌ OpenRouter API key not found")
+            print("OpenRouter API key not found")
             return Response({
                 'success': False,
                 'error': 'AI service not configured'
@@ -134,7 +137,7 @@ Never reveal that you're using OpenRouter or any third-party API. You are SafeNe
                     'model': model
                 })
             else:
-                print(f"❌ OpenRouter API error: {response.status_code}")
+                print(f"OpenRouter API error: {response.status_code}")
                 print(f"Response: {response.text}")
 
                 # Fallback response
@@ -144,7 +147,7 @@ Never reveal that you're using OpenRouter or any third-party API. You are SafeNe
                     'model': 'fallback'
                 })
         except requests.exceptions.RequestException as e:
-            print(f"❌ Request error: {str(e)}")
+            print(f"Request error: {str(e)}")
             # Use fallback response
             return Response({
                 'success': True,
@@ -159,7 +162,7 @@ Never reveal that you're using OpenRouter or any third-party API. You are SafeNe
             'model': 'fallback'
         })
     except Exception as e:
-        print(f"❌ Error in chat_message: {str(e)}")
+        print(f"Error in chat_message: {str(e)}")
         return Response({
             'success': True,
             'response': get_fallback_response(message),

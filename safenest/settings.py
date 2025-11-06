@@ -109,7 +109,7 @@ OPENROUTER_API_KEY = config('OPENROUTER_API_KEY', default=None)
 
 # Debug: Print API key status (remove in production)
 if OPENROUTER_API_KEY:
-    print(f"✅ OpenRouter API Key loaded: ***{OPENROUTER_API_KEY[-4:]}")
+    print(f"[SUCCESS] OpenRouter API Key loaded: ***{OPENROUTER_API_KEY[-4:]}")
 else:
     print("[ERROR] OpenRouter API Key not found in environment")
 
